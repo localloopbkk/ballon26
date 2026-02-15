@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Lucky Balloon - Easy Mode</title>
+    <style>
+        body {
+            font-family: 'Verdana', sans-serif;
+            background-color: #222;
+            color: white;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            margin: 0;
+            user-select: none;
+        }
+
+        /* --- Stats Board --- */
+        .dashboard {
+            display: flex;
+            gap: 40px;
+            background: #333;
+            padding: 20px 40px;
+            border-radius: 15px;
+            border: 2px solid #555;
+            margin-bottom: 30px;
+            box-shadow: 0 10px 20px rgba(0,0,0,0.5);
+        }
+
+        .stat-item {
+            text-align: center;
+        }
+
+        .stat-label {
+            font-size: 0.9rem;
+            color: #aaa;
+            margin-bottom: 5px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        .stat-value {
+            font-size: 2.5rem;
+            font-weight: bold;
+        }
+
+        .money-color { color: #2ecc71; text-shadow: 0 0 10px rgba(46, 204, 113, 0.3); }
+        .pot-color { color: #f1c40f; text-shadow: 0 0 10px rgba(241, 196, 15, 0.3); }
+
+        /* --- Game Container --- */
+        #game-container {
+            position: relative;
+            width: 320px;
+            height: 350px;
+            background: radial-gradient(circle, #444, #111);
+            border-radius: 20px;
+            border: 4px solid #666;
+            display: flex;
+            justify-content: center;
+            align-items: flex-end; /* Align balloon to bottom */
+            overflow: hidden;
+            margin-bottom: 20px;
+        }
+
+        /* --- The Balloon --- */
+        .balloon {
+            width: 80px;
+            height: 95px;
+            background: radial-gradient(circle at 30% 30%, #ff7675, #d63031);
+            border-radius: 50%;
+            position: absolute;
+            bottom: 30px; /* Start position */
+            transition: transform 0.1s ease-out; /* Snappy inflation */
+            box-shadow: inset -10px -10px 20px rgba(0,0,0,0.3);
+            z-index: 10;
+        }
+
+        /* The string */
+        .balloon::after {
+            content: '';
+            position: absolute;
+            bottom: -20px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 2px;
+            height: 20px;
+            background: #fff;
+            opacity: 0.5;
+        }
+
+        /* Pop Effect */
+        .popped {
+            background: transparent !important;
+            box-shadow: none !important;
+        }
+        .popped::after { display: none; }
+        .explosion-text {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            font-size: 3rem;
+            font-weight: bold;
+            color: red;
+            text-shadow: 0 0 10px orange;
+            animation: shake 0.5s;
+        }
+
+        @keyframes shake {
+            0% { transform: translate(-50%, -50%) rotate(0deg); }
+            25% { transform: translate(-55%, -50%) rotate(-5deg); }
+            75% { transform: translate(-45%, -50%) rotate(5deg); }
+            100% { transform: translate(-50%, -50%) rotate(0deg); }
+        }
+
+        /* --- Controls --- */
+        .controls {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 15px;
+            width: 320px;
+        }
+
+        button {
+            padding: 15px;
+            border: none;
+            border-radius: 10px;
+            font-size: 1.1rem;
+            font-weight: bold;
+            cursor: pointer;
+            transition: transform 0.1s, filter 0.2s;
+            color: white;
+            text-transform: uppercase;
+        }
+
+        button:active:not(:disabled) { transform: scale(0.95); }
+        button:disabled { opacity: 0.4; cursor: not-allowed; filter: grayscale(1); }
+
+        .btn-start {
+            grid-column: span 2;
+            background: #3498db;
+            box-shadow: 0 4px 0 #2980b9;
+        }
+
+        .btn-pump {
+            background: #e67e22;
+            box-shadow: 0 4px 0 #d35400;
+        }
+
+        .btn-cashout {
+            background: #27ae60;
+            box-shadow: 0 4px 0 #219150;
+        }
+
+        /* Helper Text */
+        #status-msg {
+            height: 20px;
+            margin-top: 15px;
+            color: #aaa;
+            font-size: 0.9rem;
+        }
+
+    </style>
+</head>
+<body>
+
+    <div class="dashboard">
+        <div class="stat-item">
+            <div class="stat-label">Your Credits</div>
+            <div id="wallet-val" class="stat-value money-color">30</div>
+        </div>
+        <div class="stat-item">
+            <div class="stat-label">Balloon Value</div>
+            <div id="pot-val" class="stat-value pot-color">0</div>
+        </div>
+    </div>
+
+    <div id="game-container">
+        <div id="balloon" class="balloon" style="display:none;"></div>
+        <div id="explosion" class="explosion-text" style="display:none;">POP!</div>
+    </div>
+
+    <div class="controls">
+        <button id="btn-start" class="btn-start" onclick="startGame()">Start Game (-3 Credits)</button>
+        <button id="btn-pump" class="btn-pump" onclick="pump()" disabled>Pump It</button>
+        <button id="btn-cashout" class="btn-cashout" onclick="cashOut()" disabled>Collect</button>
+    </div>
+
+    <div id="status-msg">Press Start to play!</div>
+
+    <script>
+        // --- CONFIGURATION ---
+        let wallet = 30;         // Starting credits
+        const GAME_COST = 3;     // Cost to play
+        
+        // --- STATE ---
+        let currentPot = 0;
+        let pumpCount = 0;
+        let popLimit = 0;
+        let isPlaying = false;
+
+        // --- DOM ---
+        const uiWallet = document.getElementById('wallet-val');
+        const uiPot = document.getElementById('pot-val');
+        const uiMsg = document.getElementById('status-msg');
+        const balloon = document.getElementById('balloon');
+        const explosion = document.getElementById('explosion');
+        
+        const btnStart = document.getElementById('btn-start');
+        const btnPump = document.getElementById('btn-pump');
+        const btnCashout = document.getElementById('btn-cashout');
+
+        function updateUI() {
+            uiWallet.innerText = wallet;
+            uiPot.innerText = currentPot;
+        }
+
+        function startGame() {
+            if (wallet < GAME_COST) {
+                uiMsg.innerText = "Not enough credits!";
+                uiMsg.style.color = "red";
+                return;
+            }
+
+            // Deduct cost
+            wallet -= GAME_COST;
+            
+            // Reset Game State
+            isPlaying = true;
+            pumpCount = 0;
+            currentPot = 1; // Start at 1 credit value
+            
+            // --- NEW ALGORITHM FOR LONG LIFE ---
+            // Minimum clicks = 10 (Guarantees break even)
+            // Maximum clicks = 50 (Huge profit potential)
+            popLimit = Math.floor(Math.random() * 40) + 10; 
+
+            // Reset Visuals
+            balloon.style.display = 'block';
+            balloon.classList.remove('popped');
+            balloon.style.transform = 'scale(1)';
+            explosion.style.display = 'none';
+            uiMsg.style.color = "#aaa";
+            uiMsg.innerText = "Keep pumping to increase value!";
+
+            // Toggle Buttons
+            btnStart.disabled = true;
+            btnStart.innerText = "Game in Progress...";
+            btnPump.disabled = false;
+            btnCashout.disabled = false;
+
+            updateUI();
+        }
+
+        function pump() {
+            if (!isPlaying) return;
+
+            pumpCount++;
+
+            // CHECK FOR POP
+            if (pumpCount >= popLimit) {
+                doPop();
+                return;
+            }
+
+            // SUCCESSFUL PUMP
+            // 1. Inflate visual (Smaller increment so it doesn't get too big too fast)
+            // Scale starts at 1.0, adds 0.05 per click.
+            let scale = 1 + (pumpCount * 0.05);
+            balloon.style.transform = `scale(${scale})`;
+
+            // 2. Increase Money
+            // Logic: Start at 1. Every 5 clicks, add +1 to Pot.
+            let bonus = Math.floor(pumpCount / 5);
+            currentPot = 1 + bonus;
+
+            uiMsg.innerText = `Pumps: ${pumpCount} (Safe so far...)`;
+            updateUI();
+        }
+
+        function doPop() {
+            isPlaying = false;
+            currentPot = 0; // Lost the pot
+
+            // Visuals
+            balloon.classList.add('popped');
+            explosion.style.display = 'block';
+            uiMsg.innerText = "Oh no! It popped!";
+            uiMsg.style.color = "#e74c3c";
+
+            // Reset Buttons
+            btnPump.disabled = true;
+            btnCashout.disabled = true;
+            btnStart.disabled = false;
+            btnStart.innerText = "Play Again (-3 Credits)";
+
+            updateUI();
+        }
+
+        function cashOut() {
+            if (!isPlaying) return;
+
+            // Add to wallet
+            wallet += currentPot;
+            
+            // End Game
+            isPlaying = false;
+            
+            // Visuals
+            balloon.style.display = 'none';
+            uiMsg.innerText = `Great! You won ${currentPot} credits.`;
+            uiMsg.style.color = "#2ecc71";
+
+            // Reset Buttons
+            btnPump.disabled = true;
+            btnCashout.disabled = true;
+            btnStart.disabled = false;
+            btnStart.innerText = "Play Again (-3 Credits)";
+
+            updateUI();
+        }
+
+    </script>
+</body>
+</html>
